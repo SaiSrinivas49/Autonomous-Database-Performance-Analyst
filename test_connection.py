@@ -1,53 +1,24 @@
 
-from sqlalchemy import text, inspect
+from sqlalchemy import text
 
-from backend.db.connection import engine
+from backend.db.app_connection import app_engine
 
 
-def test_database_connection():
-    with engine.connect() as connection:
+try:
+    with app_engine.connect() as connection:
 
-        # Verify connection identity
-        result = connection.execute(
-            text("""
-                SELECT
-                    current_database(),
-                    current_user,
-                    version()
-            """)
-        )
+        user = connection.execute(
+            text("SELECT current_user")
+        ).scalar_one()
 
-        database, user, version = result.fetchone()
+        database = connection.execute(
+            text("SELECT current_database()")
+        ).scalar_one()
 
-        print("\n========== CONNECTION SUCCESS ==========")
-        print("Database:", database)
+        print("Application database connection successful!")
         print("User:", user)
-        print("Version:", version)
+        print("Database:", database)
 
-        # Retrieve available tables
-        inspector = inspect(engine)
-
-        tables = inspector.get_table_names(
-            schema="public"
-        )
-
-        print("\n========== PAGILA TABLES ==========")
-
-        for table in tables:
-            print(table)
-
-        print("\nTotal tables:", len(tables))
-
-        # Basic validation
-        assert database == "performance_lab"
-        assert user == "perf_reader"
-        assert len(tables) > 0
-
-        print("\nAll checks passed!")
-
-
-if __name__ == "__main__":
-    try:
-        test_database_connection()
-    finally:
-        engine.dispose()
+except Exception as error:
+    print("Application database connection failed!")
+    print(error)

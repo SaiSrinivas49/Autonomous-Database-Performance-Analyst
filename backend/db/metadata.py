@@ -8,12 +8,21 @@ def collect_database_metadata():
     """
     Collect database schemas, tables, columns, constraints,
     indexes, approximate row counts and table sizes.
+
+    Internal application schemas and PostgreSQL system schemas
+    are excluded from metadata collection.
     """
 
     metadata = {
         "database": None,
         "schemas": [],
         "tables": []
+    }
+
+    # Schemas that should not be analyzed.
+    excluded_schemas = {
+        "information_schema",
+        "analyst"
     }
 
     with engine.connect() as connection:
@@ -25,11 +34,11 @@ def collect_database_metadata():
             text("SELECT current_database()")
         ).scalar_one()
 
-        # 2. Identify user-defined schemas
+        # 2. Identify relevant user-defined schemas
         schemas = [
             schema
             for schema in inspector.get_schema_names()
-            if schema != "information_schema"
+            if schema not in excluded_schemas
             and not schema.startswith("pg_")
         ]
 
@@ -49,7 +58,8 @@ def collect_database_metadata():
                 ON n.oid = c.relnamespace
             WHERE c.relkind IN ('r', 'p')
               AND n.nspname NOT IN (
-                  'information_schema'
+                  'information_schema',
+                  'analyst'
               )
               AND n.nspname NOT LIKE 'pg_%'
         """)
@@ -64,7 +74,7 @@ def collect_database_metadata():
             for row in stats_result
         }
 
-        # 4. Collect metadata for every table
+        # 4. Collect metadata for every relevant table
         for schema in schemas:
 
             table_names = inspector.get_table_names(
@@ -112,6 +122,7 @@ def collect_database_metadata():
                 column_data = []
 
                 for column in columns:
+
                     column_data.append({
                         "name": column["name"],
                         "type": str(column["type"]),
@@ -119,7 +130,9 @@ def collect_database_metadata():
                         "default": column.get("default"),
                         "primary_key": (
                             column["name"] in
-                            primary_key.get("constrained_columns", [])
+                            primary_key.get(
+                                "constrained_columns", []
+                            )
                         )
                     })
 
@@ -151,8 +164,13 @@ def collect_database_metadata():
 
 
 if __name__ == "__main__":
+
     import json
 
     result = collect_database_metadata()
 
     print(json.dumps(result, indent=4, default=str))
+
+    print("\nMetadata collection successful!")
+    print("Schemas:", result["schemas"])
+    print("Total tables:", len(result["tables"]))
