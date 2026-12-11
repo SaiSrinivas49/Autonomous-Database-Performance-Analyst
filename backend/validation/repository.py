@@ -82,6 +82,7 @@ def save_recommendations(
     return saved
 
 
+
 def list_recommendations(status=None, limit=100):
 
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
@@ -90,7 +91,10 @@ def list_recommendations(status=None, limit=100):
     query = text("""
         SELECT *
         FROM analyst.recommendations
-        WHERE (:status IS NULL OR status = :status)
+        WHERE (
+            CAST(:status AS VARCHAR) IS NULL
+            OR status = CAST(:status AS VARCHAR)
+        )
         ORDER BY created_at DESC
         LIMIT :limit
     """)
