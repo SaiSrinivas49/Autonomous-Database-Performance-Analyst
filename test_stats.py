@@ -5,11 +5,12 @@ from backend.db.statistics import discover_slow_queries
 from backend.db.connection import engine
 
 
-def test_slow_query_discovery():
+def test_slow_query_discovery(target_engine):
 
     print("\n========== TOTAL TIME RANKING ==========")
 
     queries = discover_slow_queries(
+        target_engine=target_engine,
         limit=10,
         sort_by="total_time"
     )
@@ -31,6 +32,7 @@ def test_slow_query_discovery():
     print("\n========== MEAN TIME RANKING ==========")
 
     mean_queries = discover_slow_queries(
+        target_engine=target_engine,
         limit=10,
         sort_by="mean_time"
     )
@@ -41,6 +43,7 @@ def test_slow_query_discovery():
     print("\n========== FREQUENCY RANKING ==========")
 
     frequent_queries = discover_slow_queries(
+        target_engine=target_engine,
         limit=10,
         sort_by="calls"
     )
@@ -61,8 +64,9 @@ def test_invalid_limit():
         discover_slow_queries(limit=0)
 
 
-def test_minimum_execution_filter():
+def test_minimum_execution_filter(target_engine):
     queries = discover_slow_queries(
+        target_engine=target_engine,
         limit=10,
         min_calls=5,
         min_mean_time=1

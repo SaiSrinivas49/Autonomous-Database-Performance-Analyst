@@ -1,9 +1,6 @@
 
 from sqlalchemy import text
 
-from backend.db.connection import engine
-
-
 # Only these columns can be used for sorting.
 # This prevents arbitrary SQL from entering ORDER BY.
 SORT_COLUMNS = {
@@ -16,11 +13,14 @@ SORT_COLUMNS = {
 
 
 def discover_slow_queries(
+    target_engine=None,
     limit=20,
     sort_by="total_time",
     min_calls=1,
     min_mean_time=0.0
 ):
+    if target_engine is None:
+        raise ValueError("A target database engine is required.")
     """
     Retrieve expensive queries from pg_stat_statements.
 
@@ -81,7 +81,10 @@ def discover_slow_queries(
         LIMIT :limit
     """)
 
-    with engine.connect() as connection:
+    if target_engine is None:
+        raise ValueError("A target database engine is required.")
+
+    with target_engine.connect() as connection:
 
         # Verify extension availability
         extension_exists = connection.execute(
@@ -115,25 +118,25 @@ def discover_slow_queries(
         ]
 
 
-if __name__ == "__main__":
+# if __name__ == "__main__":
 
-    queries = discover_slow_queries(
-        limit=10,
-        sort_by="total_time"
-    )
+#     queries = discover_slow_queries(
+#         limit=10,
+#         sort_by="total_time"
+#     )
 
-    print("\n========== TOP EXPENSIVE QUERIES ==========")
+#     print("\n========== TOP EXPENSIVE QUERIES ==========")
 
-    if not queries:
-        print("No query statistics found.")
-    else:
-        for index, query in enumerate(queries, start=1):
+#     if not queries:
+#         print("No query statistics found.")
+#     else:
+#         for index, query in enumerate(queries, start=1):
 
-            print(f"\nQuery #{index}")
-            print("Query ID:", query["queryid"])
-            print("Calls:", query["calls"])
-            print("Total Time:", round(query["total_exec_time"], 3), "ms")
-            print("Mean Time:", round(query["mean_exec_time"], 3), "ms")
-            print("Max Time:", round(query["max_exec_time"], 3), "ms")
-            print("Rows:", query["rows"])
-            print("SQL:", query["query"])
+#             print(f"\nQuery #{index}")
+#             print("Query ID:", query["queryid"])
+#             print("Calls:", query["calls"])
+#             print("Total Time:", round(query["total_exec_time"], 3), "ms")
+#             print("Mean Time:", round(query["mean_exec_time"], 3), "ms")
+#             print("Max Time:", round(query["max_exec_time"], 3), "ms")
+#             print("Rows:", query["rows"])
+#             print("SQL:", query["query"])

@@ -1,17 +1,14 @@
-
 from sqlalchemy import inspect, text
 
-from backend.db.connection import engine
 
-
-def collect_database_metadata():
+def collect_database_metadata(target_engine):
     """
-    Collect database schemas, tables, columns, constraints,
-    indexes, approximate row counts and table sizes.
-
-    Internal application schemas and PostgreSQL system schemas
-    are excluded from metadata collection.
+    Collect schemas, tables, columns, constraints, indexes,
+    approximate row counts and table sizes from the target DB.
     """
+
+    if target_engine is None:
+        raise ValueError("A target database engine is required.")
 
     metadata = {
         "database": None,
@@ -19,22 +16,20 @@ def collect_database_metadata():
         "tables": []
     }
 
-    # Schemas that should not be analyzed.
+    # Exclude PostgreSQL system schemas only.
+    # Do not exclude 'analyst': it may be a legitimate user schema.
     excluded_schemas = {
-        "information_schema",
-        "analyst"
+        "information_schema"
     }
 
-    with engine.connect() as connection:
+    with target_engine.connect() as connection:
 
         inspector = inspect(connection)
 
-        # 1. Database name
         metadata["database"] = connection.execute(
             text("SELECT current_database()")
         ).scalar_one()
 
-        # 2. Identify relevant user-defined schemas
         schemas = [
             schema
             for schema in inspector.get_schema_names()
@@ -44,7 +39,6 @@ def collect_database_metadata():
 
         metadata["schemas"] = schemas
 
-        # 3. Collect approximate row counts and table sizes
         stats_query = text("""
             SELECT
                 n.nspname AS schema_name,
@@ -57,10 +51,7 @@ def collect_database_metadata():
             JOIN pg_namespace n
                 ON n.oid = c.relnamespace
             WHERE c.relkind IN ('r', 'p')
-              AND n.nspname NOT IN (
-                  'information_schema',
-                  'analyst'
-              )
+              AND n.nspname <> 'information_schema'
               AND n.nspname NOT LIKE 'pg_%'
         """)
 
@@ -74,7 +65,6 @@ def collect_database_metadata():
             for row in stats_result
         }
 
-        # 4. Collect metadata for every relevant table
         for schema in schemas:
 
             table_names = inspector.get_table_names(
@@ -117,8 +107,6 @@ def collect_database_metadata():
                     )
                 )
 
-                # Convert column metadata into
-                # simple, JSON-friendly dictionaries
                 column_data = []
 
                 for column in columns:
@@ -161,16 +149,3 @@ def collect_database_metadata():
                 metadata["tables"].append(table_info)
 
     return metadata
-
-
-if __name__ == "__main__":
-
-    import json
-
-    result = collect_database_metadata()
-
-    print(json.dumps(result, indent=4, default=str))
-
-    print("\nMetadata collection successful!")
-    print("Schemas:", result["schemas"])
-    print("Total tables:", len(result["tables"]))

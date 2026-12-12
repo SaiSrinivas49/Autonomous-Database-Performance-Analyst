@@ -4,8 +4,6 @@ import re
 
 from sqlalchemy import text
 
-from backend.db.connection import engine
-
 
 def validate_sql(sql):
     """
@@ -33,23 +31,24 @@ def validate_sql(sql):
     return sql
 
 
-def capture_execution_plan(sql):
+def capture_execution_plan(sql, target_engine):
     """
     Capture PostgreSQL execution plan in JSON format.
 
     Uses a read-only transaction and EXPLAIN without ANALYZE.
     """
 
+    if target_engine is None:
+        raise ValueError("A target database engine is required.")
+
     sql = validate_sql(sql)
 
-    with engine.connect() as connection:
+    with target_engine.connect() as connection:
 
-        # Ensure this transaction cannot modify the database.
         connection.execute(
             text("SET TRANSACTION READ ONLY")
         )
 
-        # Limit planning time.
         connection.execute(
             text("""
                 SELECT set_config(
@@ -71,7 +70,6 @@ def capture_execution_plan(sql):
             plan_json = json.loads(plan_json)
 
         return plan_json
-
 
 def parse_execution_plan(plan_json):
     """
@@ -197,13 +195,16 @@ def parse_execution_plan(plan_json):
     }
 
 
-def analyze_query_plan(sql):
+def analyze_query_plan(sql, target_engine):
     """
     Complete execution plan analysis:
     SQL -> JSON plan -> structured observations.
     """
 
-    plan_json = capture_execution_plan(sql)
+    plan_json = capture_execution_plan(
+        sql,
+        target_engine
+    )
 
     parsed_plan = parse_execution_plan(plan_json)
 
@@ -214,26 +215,26 @@ def analyze_query_plan(sql):
     }
 
 
-if __name__ == "__main__":
+# if __name__ == "__main__":
 
-    sample_query = """
-        SELECT *
-        FROM film
-        WHERE rating = 'PG-13'
-    """
+#     sample_query = """
+#         SELECT *
+#         FROM film
+#         WHERE rating = 'PG-13'
+#     """
 
-    result = analyze_query_plan(sample_query)
+#     result = analyze_query_plan(sample_query)
 
-    print("\n========== EXECUTION PLAN ==========")
+#     print("\n========== EXECUTION PLAN ==========")
 
-    print(json.dumps(result["observations"], indent=4))
+#     print(json.dumps(result["observations"], indent=4))
 
-    print("\n========== PLAN NODES ==========")
+#     print("\n========== PLAN NODES ==========")
 
-    for node in result["nodes"]:
-        print(
-            f'{node["node_type"]} | '
-            f'Relation: {node["relation_name"]} | '
-            f'Cost: {node["total_cost"]} | '
-            f'Estimated Rows: {node["estimated_rows"]}'
-        )
+#     for node in result["nodes"]:
+#         print(
+#             f'{node["node_type"]} | '
+#             f'Relation: {node["relation_name"]} | '
+#             f'Cost: {node["total_cost"]} | '
+#             f'Estimated Rows: {node["estimated_rows"]}'
+#         )

@@ -194,7 +194,7 @@ from backend.db.diagnostics import collect_table_statistics
 from backend.db.plans import analyze_query_plan
 
 
-def test_real_database_diagnostics():
+def test_real_database_diagnostics(target_engine):
 
     query = """
         SELECT *
@@ -202,9 +202,9 @@ def test_real_database_diagnostics():
         WHERE rating = 'PG-13'
     """
 
-    metadata = collect_database_metadata()
-    statistics = collect_table_statistics()
-    plan = analyze_query_plan(query)
+    metadata = collect_database_metadata(target_engine)
+    statistics = collect_table_statistics(target_engine)
+    plan = analyze_query_plan(query,target_engine)
 
     result = run_diagnostics(
         analysis_result=plan,

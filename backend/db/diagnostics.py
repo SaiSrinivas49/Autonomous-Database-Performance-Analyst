@@ -1,8 +1,6 @@
 
 from sqlalchemy import text
 
-from backend.db.connection import engine
-
 
 DEFAULT_THRESHOLDS = {
     "large_table_min_rows": 10000,
@@ -19,13 +17,14 @@ DEFAULT_THRESHOLDS = {
 }
 
 
-def collect_table_statistics():
+def collect_table_statistics(target_engine):
     """
-    Retrieve PostgreSQL table-level statistics.
+    Retrieve PostgreSQL table-level statistics
+    from the selected target database.
+    """
 
-    Includes row estimates, modifications since ANALYZE,
-    and last manual/automatic ANALYZE timestamps.
-    """
+    if target_engine is None:
+        raise ValueError("A target database engine is required.")
 
     query = text("""
         SELECT
@@ -38,7 +37,8 @@ def collect_table_statistics():
         FROM pg_stat_user_tables
     """)
 
-    with engine.connect() as connection:
+    with target_engine.connect() as connection:
+
         result = connection.execute(query)
 
         return {
@@ -52,7 +52,6 @@ def collect_table_statistics():
             }
             for row in result
         }
-
 
 def _get_plan_root(raw_plan):
     """Extract and validate the root JSON plan node."""
@@ -155,7 +154,8 @@ def run_diagnostics(
     analysis_result,
     metadata,
     table_statistics=None,
-    thresholds=None
+    thresholds=None,
+    target_engine=None
 ):
     """
     Execute deterministic PostgreSQL performance checks.
@@ -194,9 +194,18 @@ def run_diagnostics(
     root = _get_plan_root(raw_plan)
 
     # Retrieve table statistics if not supplied.
+    # Retrieve statistics from the selected target database.
     if table_statistics is None:
-        table_statistics = collect_table_statistics()
 
+        if target_engine is not None:
+            table_statistics = collect_table_statistics(
+                target_engine
+            )
+        else:
+            # Other diagnostic rules can still run,
+            # but the stale-statistics rule has no input.
+            table_statistics = {}
+            
     # Build metadata lookup by relation name.
     metadata_lookup = {}
 

@@ -3,6 +3,8 @@ import json
 import os
 import uuid
 
+from langchain_core.runnables import RunnableConfig
+
 from backend.validation.repository import save_recommendations
 
 from dotenv import load_dotenv
@@ -44,21 +46,45 @@ llm = ChatGoogleGenerativeAI(
 
 retriever = PostgreSQLRetriever()
 
+def _get_target_engine(config: RunnableConfig):
+    """
+    Retrieve the target SQLAlchemy engine from LangGraph
+    runtime configuration.
+
+    The engine is deliberately not stored in AnalystState.
+    """
+
+    configurable = config.get("configurable", {})
+    target_engine = configurable.get("target_engine")
+
+    if target_engine is None:
+        raise ValueError(
+            "No target database connection was provided. "
+            "Please connect a PostgreSQL database first."
+        )
+
+    return target_engine
+
 
 # --------------------------------------------------
 # NODE 1: CAPTURE EXECUTION PLAN
 # --------------------------------------------------
 
-def capture_plan(state: AnalystState):
+def capture_plan(state: AnalystState,config: RunnableConfig):
 
     sql_query = state.get("sql_query", "")
 
     if not sql_query.strip():
         raise ValueError("SQL query cannot be empty.")
 
+    target_engine = _get_target_engine(config)
+
     print("\n[LangGraph] Capturing PostgreSQL execution plan...")
 
-    plan_analysis = analyze_query_plan(sql_query)
+    plan_analysis = analyze_query_plan(
+        sql_query,
+        target_engine
+    )
 
     print("[LangGraph] Execution plan captured.")
 
@@ -71,19 +97,32 @@ def capture_plan(state: AnalystState):
 # NODE 2: RUN DETERMINISTIC DIAGNOSTICS
 # --------------------------------------------------
 
-def run_rule_diagnostics(state: AnalystState):
+def run_rule_diagnostics(
+    state: AnalystState,
+    config: RunnableConfig
+):
+
+    target_engine = _get_target_engine(config)
 
     print("[LangGraph] Collecting database metadata...")
 
-    metadata = collect_database_metadata()
-    table_statistics = collect_table_statistics()
+    metadata = collect_database_metadata(
+        target_engine
+    )
+
+    print("[LangGraph] Collecting table statistics...")
+
+    table_statistics = collect_table_statistics(
+        target_engine
+    )
 
     print("[LangGraph] Running diagnostic rules...")
 
     findings_result = run_diagnostics(
         analysis_result=state["plan_analysis"],
         metadata=metadata,
-        table_statistics=table_statistics
+        table_statistics=table_statistics,
+        target_engine=target_engine
     )
 
     findings = findings_result.get("findings", [])
@@ -95,6 +134,7 @@ def run_rule_diagnostics(state: AnalystState):
 
     return {
         "database_metadata": metadata,
+        "target_database": metadata["database"],
         "diagnostic_findings": findings
     }
 
@@ -154,6 +194,7 @@ def analyze_performance(state: AnalystState):
     print("[LangGraph] Sending evidence to Gemini...")
 
     sql_query = state.get("sql_query", "")
+    target_database = state.get("target_database","Unknown")
     plan = state.get("plan_analysis", {})
     findings = state.get("diagnostic_findings", [])
     documents = state.get("retrieved_docs", [])
@@ -183,6 +224,9 @@ PostgreSQL documentation.
 
 SQL QUERY:
 {sql_query}
+
+TARGET DATABASE:
+{target_database}
 
 EXECUTION PLAN INFORMATION:
 {json.dumps(plan_context, indent=2)}
@@ -313,43 +357,62 @@ performance_graph = build_graph()
 # PUBLIC FUNCTION
 # --------------------------------------------------
 
-def analyze_query(sql_query):
+def analyze_query(sql_query, target_engine):
+
+    if not isinstance(sql_query, str) or not sql_query.strip():
+        raise ValueError("SQL query cannot be empty.")
+
+    if target_engine is None:
+        raise ValueError(
+            "A target database connection is required."
+        )
 
     initial_state = {
         "sql_query": sql_query,
         "analysis_id": str(uuid.uuid4())
     }
 
-    return performance_graph.invoke(initial_state)
+    # Pass the engine through runtime configuration.
+    # It is not stored in the graph state.
+    runtime_config = {
+        "configurable": {
+            "target_engine": target_engine
+        }
+    }
+
+    return performance_graph.invoke(
+        initial_state,
+        config=runtime_config
+    )
 
 
 # --------------------------------------------------
 # TEST
 # --------------------------------------------------
 
-if __name__ == "__main__":
+# if __name__ == "__main__":
 
-    sample_query = """
-    SELECT *
-    FROM film
-    WHERE rental_duration = 7;
-    """
+#     sample_query = """
+#     SELECT *
+#     FROM film
+#     WHERE rental_duration = 7;
+#     """
 
-    result = analyze_query(sample_query)
+#     result = analyze_query(sample_query)
 
-    print("\n" + "=" * 70)
-    print("AUTONOMOUS DATABASE PERFORMANCE ANALYSIS")
-    print("=" * 70)
+#     print("\n" + "=" * 70)
+#     print("AUTONOMOUS DATABASE PERFORMANCE ANALYSIS")
+#     print("=" * 70)
 
-    print(result["analysis"])
+#     print(result["analysis"])
 
-    print("\n" + "=" * 70)
-    print("RECOMMENDATION CANDIDATES")
-    print("=" * 70)
+#     print("\n" + "=" * 70)
+#     print("RECOMMENDATION CANDIDATES")
+#     print("=" * 70)
 
-    print(
-        json.dumps(
-            result["recommendation_candidates"],
-            indent=4
-        )
-    )
+#     print(
+#         json.dumps(
+#             result["recommendation_candidates"],
+#             indent=4
+#         )
+#     )

@@ -103,7 +103,7 @@ def test_recursive_plan_parsing():
 
 
 # 3. Test actual PostgreSQL execution plan
-def test_real_execution_plan():
+def test_real_execution_plan(target_engine):
 
     query = """
         SELECT *
@@ -111,7 +111,7 @@ def test_real_execution_plan():
         WHERE rating = 'PG-13'
     """
 
-    result = analyze_query_plan(query)
+    result = analyze_query_plan(query, target_engine)
 
     assert result["raw_plan"] is not None
     assert result["nodes"]

@@ -105,17 +105,49 @@ def render_overview():
     with right:
         st.markdown("#### Top expensive queries")
         try:
-            slow = discover_slow_queries(limit=8, sort_by="total_time")
-            if slow:
-                display = [{
-                    "Calls": item.get("calls"),
-                    "Total time (ms)": round(float(item.get("total_exec_time") or 0), 2),
-                    "Mean time (ms)": round(float(item.get("mean_exec_time") or 0), 2),
-                    "Query": item.get("query"),
-                } for item in slow]
-                st.dataframe(pd.DataFrame(display), use_container_width=True, hide_index=True)
+            target_engine = st.session_state.get("target_engine")
+
+            if target_engine is None:
+
+                st.info(
+                    "Connect a target PostgreSQL database to "
+                    "discover its expensive queries."
+                )
+
             else:
-                st.info("No pg_stat_statements entries are available yet.")
+                try:
+                    slow = discover_slow_queries(
+                        target_engine=target_engine,
+                        limit=8,
+                        sort_by="total_time"
+                    )
+
+                    if slow:
+                        display = [{
+                            "Calls": item.get("calls"),
+                            "Total time (ms)": round(
+                                float(item.get("total_exec_time") or 0), 2
+                            ),
+                            "Mean time (ms)": round(
+                                float(item.get("mean_exec_time") or 0), 2
+                            ),
+                            "Query": item.get("query"),
+                        } for item in slow]
+
+                        st.dataframe(
+                            pd.DataFrame(display),
+                            use_container_width=True,
+                            hide_index=True
+                        )
+
+                    else:
+                        st.info("No query statistics found.")
+
+                except Exception as exc:
+                    st.warning(
+                        f"Slow-query statistics unavailable: "
+                        f"{type(exc).__name__}: {exc}"
+                    )
         except Exception as exc:
             st.warning(f"Slow-query statistics unavailable: {type(exc).__name__}: {exc}")
 
@@ -129,20 +161,59 @@ def render_analysis():
         placeholder="SELECT * FROM film WHERE rental_duration = 7;",
         key="sql_query_input",
     )
-    if st.button("Run performance analysis", type="primary", disabled=not sql_query.strip()):
-        try:
-            with st.spinner("Running LangGraph workflow: plan → diagnostics → documentation retrieval → Gemini analysis → recommendations..."):
-                # Import lazily: graph initialization loads the embedding model and Chroma collection.
-                from backend.agent.graph import analyze_query
-                result = analyze_query(sql_query)
-            st.session_state["latest_analysis"] = result
+    if st.button(
+        "Run performance analysis",
+        type="primary",
+        disabled=not sql_query.strip()
+    ):
+
+        target_engine = st.session_state.get("target_engine")
+
+        if target_engine is None:
+
+            st.error(
+                "No target database is connected. "
+                "Please connect a PostgreSQL database first."
+            )
+
+        else:
+
             try:
-                save_analysis_result(result)
-                st.success("Analysis completed and saved to history.")
-            except Exception as persist_exc:
-                st.warning(f"Analysis completed, but history persistence failed: {type(persist_exc).__name__}: {persist_exc}")
-        except Exception as exc:
-            st.error(f"Analysis failed: {type(exc).__name__}: {exc}")
+                with st.spinner(
+                    "Running LangGraph workflow: "
+                    "plan → diagnostics → documentation retrieval "
+                    "→ Gemini analysis → recommendations..."
+                ):
+
+                    from backend.agent.graph import analyze_query
+
+                    result = analyze_query(
+                        sql_query,
+                        target_engine
+                    )
+
+                st.session_state["latest_analysis"] = result
+
+                try:
+                    save_analysis_result(result)
+
+                    st.success(
+                        "Analysis completed and saved to history."
+                    )
+
+                except Exception as persist_exc:
+
+                    st.warning(
+                        "Analysis completed, but history persistence "
+                        f"failed: {type(persist_exc).__name__}: "
+                        f"{persist_exc}"
+                    )
+
+            except Exception as exc:
+
+                st.error(
+                    f"Analysis failed: {type(exc).__name__}: {exc}"
+                )
 
     result = st.session_state.get("latest_analysis")
     if not result:

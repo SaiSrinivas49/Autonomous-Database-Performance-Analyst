@@ -2,9 +2,8 @@
 from backend.db.metadata import collect_database_metadata
 
 
-def test_metadata_collection():
-
-    metadata = collect_database_metadata()
+def test_metadata_collection(target_engine):
+    metadata = collect_database_metadata(target_engine)
 
     print("\n========== DATABASE METADATA ==========")
 
@@ -56,7 +55,7 @@ def test_metadata_collection():
     print("\nIndexes:")
     print(film_table["indexes"])
 
-    assert metadata["database"] == "performance_lab"
+    assert metadata["database"] == "performance_lab_test"
     assert len(metadata["tables"]) > 0
 
     print("\nMetadata collection successful!")
